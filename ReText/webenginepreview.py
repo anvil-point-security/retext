@@ -16,6 +16,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
+import os
 from pathlib import Path
 
 from PyQt6.QtCore import QEvent, Qt, QUrl
@@ -72,6 +73,9 @@ document.addEventListener("click", function (event) {
 # renderer hang when a local HTML file in an iframe embeds another local file.
 CAN_DISABLE_LOCAL_FILE_ACCESS = (
     tuple(int(part) for part in qWebEngineVersion().split('.')[:3]) >= (6, 9, 1))
+VARIANT = os.environ.get('RETEXT_VARIANT', '')
+if VARIANT.startswith('attribute'):
+    CAN_DISABLE_LOCAL_FILE_ACCESS = True
 
 
 class ReTextWebEngineUrlRequestInterceptor(QWebEngineUrlRequestInterceptor):
@@ -80,6 +84,13 @@ class ReTextWebEngineUrlRequestInterceptor(QWebEngineUrlRequestInterceptor):
                 and info.requestUrl().isLocalFile()):
             # For security reasons, disable XMLHttpRequests to local files
             info.block(True)
+        elif (VARIANT in ('block', 'redirect')
+                and info.requestUrl().isLocalFile()
+                and info.initiator().scheme() == 'file'):
+            if VARIANT == 'block':
+                info.block(True)
+            else:
+                info.redirect(QUrl('about:blank'))
 
 
 def str_rgba(color: QColor):
@@ -163,7 +174,7 @@ class ReTextWebEnginePage(QWebEnginePage):
 
     def acceptNavigationRequest(self, url, type, isMainFrame):
         if not isMainFrame:
-            return True
+            return VARIANT != 'navigation' or not url.isLocalFile()
         if url.scheme() == "data":
             return True
         if url.isLocalFile():
